@@ -131,25 +131,26 @@ struct OrderBook {
   }
 
   bool cancel_order(std::uint64_t order_id) {
-    if (!orders_by_id.contains(order_id)) {
+    auto it = orders_by_id.find(order_id);
+    if (it == orders_by_id.end()) {
       return false;
     }
-    auto o_it = orders_by_id[order_id];
-    std::uint64_t price = o_it->price;
+    auto o_it = it->second;
+    std::int64_t price = o_it->price;
     if (o_it->side == Side::Buy) {
-      PriceLevel &level = bids[o_it->price];
+      PriceLevel &level = bids[price];
       level.orders.erase(o_it);
       if (level.orders.empty()) {
         bids.erase(price);
       }
     } else {
-      PriceLevel &level = asks[o_it->price];
+      PriceLevel &level = asks[price];
       level.orders.erase(o_it);
       if (level.orders.empty()) {
         asks.erase(price);
       }
     }
-    orders_by_id.erase(order_id);
+    orders_by_id.erase(it);
 
     return true;
   }
