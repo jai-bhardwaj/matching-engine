@@ -163,6 +163,23 @@ Order make(std::uint64_t id, Side side, std::int64_t price, std::uint32_t qty) {
   return Order{id, 1, side, Status::Pending, price, qty, qty, 0};
 }
 
+Side perf_side(std::uint64_t x) {
+  if (x % 2) {
+    return Side::Buy;
+  } else {
+    return Side::Sell;
+  }
+}
+
+std::vector<Order> make_n(std::uint64_t count) {
+  std::vector<Order> orders(count);
+  while (count--) {
+    orders[count] =
+        make(count, perf_side(count), 100 + count % 10, 1 + count % 10);
+  }
+  return orders;
+}
+
 int main() {
   // 1. Add: order rests, no trade
   {
@@ -235,5 +252,72 @@ int main() {
     assert(!book.cancel_order(1));
   }
   std::cout << "All tests passed\n";
+
+  {
+    OrderBook perf_book;
+    std::vector<Order> orders_1m = make_n(1000000);
+    std::vector<Order> orders_10m = make_n(10000000);
+    std::vector<Order> orders_50m = make_n(50000000);
+    std::vector<Order> orders_100m = make_n(100000000);
+
+    // 1 million
+    auto start = std::chrono::steady_clock::now();
+
+    for (auto order : orders_1m) {
+      perf_book.submit_order(order);
+    }
+
+    auto end = std::chrono::steady_clock::now();
+
+    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
+                  .count();
+
+    std::cout << orders_1m.size() << "\t" << ms << "\n";
+
+    // 10 million
+    auto start1 = std::chrono::steady_clock::now();
+
+    for (auto order : orders_10m) {
+      perf_book.submit_order(order);
+    }
+
+    auto end1 = std::chrono::steady_clock::now();
+
+    auto ms1 =
+        std::chrono::duration_cast<std::chrono::milliseconds>(end1 - start1)
+            .count();
+
+    std::cout << orders_10m.size() << "\t" << ms1 << "\n";
+
+    // 50 million
+    auto start2 = std::chrono::steady_clock::now();
+
+    for (auto order : orders_50m) {
+      perf_book.submit_order(order);
+    }
+
+    auto end2 = std::chrono::steady_clock::now();
+
+    auto ms2 =
+        std::chrono::duration_cast<std::chrono::milliseconds>(end2 - start2)
+            .count();
+
+    std::cout << orders_50m.size() << "\t" << ms2 << "\n";
+
+    // 100 million
+    auto start3 = std::chrono::steady_clock::now();
+
+    for (auto order : orders_100m) {
+      perf_book.submit_order(order);
+    }
+
+    auto end3 = std::chrono::steady_clock::now();
+
+    auto ms3 =
+        std::chrono::duration_cast<std::chrono::milliseconds>(end3 - start3)
+            .count();
+
+    std::cout << orders_100m.size() << "\t" << ms3 << "\n";
+  }
   return 0;
 }
