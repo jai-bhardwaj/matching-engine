@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
+#include <iostream>
 #include <iterator>
 #include <list>
 #include <map>
@@ -8,6 +9,8 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+
+#include <cassert>
 
 enum class Side { Buy, Sell };
 enum class Status { Filled, PartiallyFilled, Pending, Cancelled };
@@ -156,4 +159,81 @@ struct OrderBook {
   }
 };
 
-int main() { return 0; }
+Order make(std::uint64_t id, Side side, std::int64_t price, std::uint32_t qty) {
+  return Order{id, 1, side, Status::Pending, price, qty, qty, 0};
+}
+
+int main() {
+  // 1. Add: order rests, no trade
+  {
+    OrderBook book;
+    auto t = book.submit_order(make(1, Side::Buy, 100, 10));
+    assert(t.empty());
+    assert(book.best_bid() == 100);
+    assert(!book.best_ask());
+  }
+  // 2. Full match at resting price
+  {
+    OrderBook book;
+    book.submit_order(make(1, Side::Sell, 100, 10));
+    auto t = book.submit_order(make(2, Side::Buy, 105, 10));
+    assert(t.size() == 1);
+    assert(t[0].buy_id == 2 && t[0].sell_id == 1);
+    assert(t[0].price == 100 && t[0].qty == 10);
+    assert(!book.best_bid() && !book.best_ask());
+  }
+  // 3. Partial fill: rest of buy stays on bids
+  {
+    OrderBook book;
+    book.submit_order(make(1, Side::Sell, 100, 4));
+    auto t = book.submit_order(make(2, Side::Buy, 100, 10));
+    assert(t.size() == 1 && t[0].qty == 4);
+    assert(book.best_bid() == 100);
+    assert(!book.best_ask());
+  }
+  // 4. Price-time priority: older order fills first
+  {
+    OrderBook book;
+    book.submit_order(make(1, Side::Sell, 100, 5));
+    book.submit_order(make(2, Side::Sell, 100, 5));
+    auto t = book.submit_order(make(3, Side::Buy, 100, 5));
+    assert(t.size() == 1 && t[0].sell_id == 1);
+  }
+  // 5. Walk several levels, cheapest first
+  {
+    OrderBook book;
+    book.submit_order(make(1, Side::Sell, 101, 5));
+    book.submit_order(make(2, Side::Sell, 100, 5));
+    auto t = book.submit_order(make(3, Side::Buy, 101, 8));
+    assert(t.size() == 2);
+    assert(t[0].price == 100 && t[0].qty == 5);
+    assert(t[1].price == 101 && t[1].qty == 3);
+    assert(book.best_ask() == 101);
+  }
+  // 6. No cross: prices don't meet
+  {
+    OrderBook book;
+    book.submit_order(make(1, Side::Sell, 101, 5));
+    auto t = book.submit_order(make(2, Side::Buy, 100, 5));
+    assert(t.empty());
+    assert(book.best_bid() == 100 && book.best_ask() == 101);
+  }
+  // 7. Cancel
+  {
+    OrderBook book;
+    book.submit_order(make(1, Side::Buy, 100, 10));
+    assert(book.cancel_order(1));
+    assert(!book.best_bid());
+    assert(!book.cancel_order(1));
+    assert(!book.cancel_order(99));
+  }
+  // 8. Cancel after full fill fails
+  {
+    OrderBook book;
+    book.submit_order(make(1, Side::Sell, 100, 5));
+    book.submit_order(make(2, Side::Buy, 100, 5));
+    assert(!book.cancel_order(1));
+  }
+  std::cout << "All tests passed\n";
+  return 0;
+}
