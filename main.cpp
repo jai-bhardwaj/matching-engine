@@ -1,16 +1,20 @@
 #include <algorithm>
+#include <cassert>
+#include <chrono>
 #include <cstdint>
+#include <format>
 #include <functional>
 #include <iostream>
 #include <iterator>
 #include <list>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
-#include <cassert>
+// ===================== Types =====================
 
 enum class Side { Buy, Sell };
 enum class Status { Filled, PartiallyFilled, Pending, Cancelled };
@@ -38,10 +42,11 @@ struct Trade {
   std::uint32_t qty;
 };
 
+// ===================== Order book =====================
+
 struct OrderBook {
   std::map<std::int64_t, PriceLevel, std::greater<std::int64_t>> bids;
   std::map<std::int64_t, PriceLevel> asks;
-
   std::unordered_map<std::uint64_t, std::list<Order>::iterator> orders_by_id;
 
   std::optional<std::int64_t> best_bid() const {
@@ -128,9 +133,8 @@ struct OrderBook {
   std::vector<Trade> submit_order(Order order) {
     if (order.side == Side::Buy) {
       return match_buy(std::move(order));
-    } else {
-      return match_sell(std::move(order));
     }
+    return match_sell(std::move(order));
   }
 
   bool cancel_order(std::uint64_t order_id) {
@@ -154,42 +158,43 @@ struct OrderBook {
       }
     }
     orders_by_id.erase(it);
-
     return true;
   }
 };
+
+// ===================== Helpers =====================
 
 Order make(std::uint64_t id, Side side, std::int64_t price, std::uint32_t qty) {
   return Order{id, 1, side, Status::Pending, price, qty, qty, 0};
 }
 
-Side perf_side(std::uint64_t x) {
-  if (x % 2) {
-    return Side::Buy;
-  } else {
-    return Side::Sell;
-  }
-}
+Side perf_side(std::uint64_t x) { return (x % 2) ? Side::Buy : Side::Sell; }
 
 std::vector<Order> make_n(std::uint64_t count) {
-  std::vector<Order> orders(count);
-  while (count--) {
-    orders[count] =
-        make(count, perf_side(count), 100 + count % 10, 1 + count % 10);
+  std::vector<Order> orders;
+  orders.reserve(count);
+  for (std::uint64_t i = 0; i < count; ++i) {
+    orders.push_back(make(i, perf_side(i), 100 + i % 10, 1 + i % 10));
   }
   return orders;
 }
 
-int main() {
-  // 1. Add: order rests, no trade
+void pass(std::string_view name) {
+  std::cout << std::format("  PASS  {}\n", name);
+}
+
+// ===================== Tests =====================
+
+void run_tests() {
+  std::cout << "Tests\n";
   {
     OrderBook book;
     auto t = book.submit_order(make(1, Side::Buy, 100, 10));
     assert(t.empty());
     assert(book.best_bid() == 100);
     assert(!book.best_ask());
+    pass("add: order rests, no trade");
   }
-  // 2. Full match at resting price
   {
     OrderBook book;
     book.submit_order(make(1, Side::Sell, 100, 10));
@@ -198,8 +203,8 @@ int main() {
     assert(t[0].buy_id == 2 && t[0].sell_id == 1);
     assert(t[0].price == 100 && t[0].qty == 10);
     assert(!book.best_bid() && !book.best_ask());
+    pass("full match at resting price");
   }
-  // 3. Partial fill: rest of buy stays on bids
   {
     OrderBook book;
     book.submit_order(make(1, Side::Sell, 100, 4));
@@ -207,16 +212,16 @@ int main() {
     assert(t.size() == 1 && t[0].qty == 4);
     assert(book.best_bid() == 100);
     assert(!book.best_ask());
+    pass("partial fill, rest stays on book");
   }
-  // 4. Price-time priority: older order fills first
   {
     OrderBook book;
     book.submit_order(make(1, Side::Sell, 100, 5));
     book.submit_order(make(2, Side::Sell, 100, 5));
     auto t = book.submit_order(make(3, Side::Buy, 100, 5));
     assert(t.size() == 1 && t[0].sell_id == 1);
+    pass("price-time priority (FIFO)");
   }
-  // 5. Walk several levels, cheapest first
   {
     OrderBook book;
     book.submit_order(make(1, Side::Sell, 101, 5));
@@ -226,16 +231,16 @@ int main() {
     assert(t[0].price == 100 && t[0].qty == 5);
     assert(t[1].price == 101 && t[1].qty == 3);
     assert(book.best_ask() == 101);
+    pass("walks several levels, cheapest first");
   }
-  // 6. No cross: prices don't meet
   {
     OrderBook book;
     book.submit_order(make(1, Side::Sell, 101, 5));
     auto t = book.submit_order(make(2, Side::Buy, 100, 5));
     assert(t.empty());
     assert(book.best_bid() == 100 && book.best_ask() == 101);
+    pass("no cross when prices don't meet");
   }
-  // 7. Cancel
   {
     OrderBook book;
     book.submit_order(make(1, Side::Buy, 100, 10));
@@ -243,81 +248,49 @@ int main() {
     assert(!book.best_bid());
     assert(!book.cancel_order(1));
     assert(!book.cancel_order(99));
+    pass("cancel");
   }
-  // 8. Cancel after full fill fails
   {
     OrderBook book;
     book.submit_order(make(1, Side::Sell, 100, 5));
     book.submit_order(make(2, Side::Buy, 100, 5));
     assert(!book.cancel_order(1));
+    pass("cancel after full fill fails");
   }
-  std::cout << "All tests passed\n";
+  std::cout << "All tests passed\n\n";
+}
 
-  {
-    OrderBook perf_book;
-    std::vector<Order> orders_1m = make_n(1000000);
-    std::vector<Order> orders_10m = make_n(10000000);
-    std::vector<Order> orders_50m = make_n(50000000);
-    std::vector<Order> orders_100m = make_n(100000000);
+// ===================== Benchmark =====================
 
-    // 1 million
-    auto start = std::chrono::steady_clock::now();
+void run_benchmark(std::uint64_t n) {
+  std::vector<Order> orders = make_n(n); // built before timing
+  OrderBook book;                        // fresh book per size
 
-    for (auto order : orders_1m) {
-      perf_book.submit_order(order);
-    }
+  auto start = std::chrono::steady_clock::now();
+  for (const Order &order : orders) {
+    book.submit_order(order);
+  }
+  auto end = std::chrono::steady_clock::now();
 
-    auto end = std::chrono::steady_clock::now();
+  auto ns =
+      std::chrono::duration_cast<std::chrono::nanoseconds>(end - start).count();
+  double ms = ns / 1e6;
+  double ns_per_order = static_cast<double>(ns) / n;
+  double m_per_sec = 1000.0 / ns_per_order; // million orders per second
 
-    auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(end - start)
-                  .count();
+  std::cout << std::format("{:>12} {:>10.1f} {:>10.1f} {:>10.2f}\n", n, ms,
+                           ns_per_order, m_per_sec);
+}
 
-    std::cout << orders_1m.size() << "\t" << ms << "\n";
+int main() {
+  run_tests();
 
-    // 10 million
-    auto start1 = std::chrono::steady_clock::now();
-
-    for (auto order : orders_10m) {
-      perf_book.submit_order(order);
-    }
-
-    auto end1 = std::chrono::steady_clock::now();
-
-    auto ms1 =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end1 - start1)
-            .count();
-
-    std::cout << orders_10m.size() << "\t" << ms1 << "\n";
-
-    // 50 million
-    auto start2 = std::chrono::steady_clock::now();
-
-    for (auto order : orders_50m) {
-      perf_book.submit_order(order);
-    }
-
-    auto end2 = std::chrono::steady_clock::now();
-
-    auto ms2 =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end2 - start2)
-            .count();
-
-    std::cout << orders_50m.size() << "\t" << ms2 << "\n";
-
-    // 100 million
-    auto start3 = std::chrono::steady_clock::now();
-
-    for (auto order : orders_100m) {
-      perf_book.submit_order(order);
-    }
-
-    auto end3 = std::chrono::steady_clock::now();
-
-    auto ms3 =
-        std::chrono::duration_cast<std::chrono::milliseconds>(end3 - start3)
-            .count();
-
-    std::cout << orders_100m.size() << "\t" << ms3 << "\n";
+  std::cout << "Benchmark\n";
+  std::cout << std::format("{:>12} {:>10} {:>10} {:>10}\n", "Orders",
+                           "Total ms", "ns/order", "M/sec");
+  for (std::uint64_t n :
+       {1'000'000ULL, 10'000'000ULL, 50'000'000ULL, 100'000'000ULL}) {
+    run_benchmark(n);
   }
   return 0;
 }
