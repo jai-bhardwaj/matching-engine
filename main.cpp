@@ -129,6 +129,30 @@ struct OrderBook {
       return match_sell(std::move(order));
     }
   }
+
+  bool cancel_order(std::uint64_t order_id) {
+    if (!orders_by_id.contains(order_id)) {
+      return false;
+    }
+    auto o_it = orders_by_id[order_id];
+    std::uint64_t price = o_it->price;
+    if (o_it->side == Side::Buy) {
+      PriceLevel &level = bids[o_it->price];
+      level.orders.erase(o_it);
+      if (level.orders.empty()) {
+        bids.erase(price);
+      }
+    } else {
+      PriceLevel &level = asks[o_it->price];
+      level.orders.erase(o_it);
+      if (level.orders.empty()) {
+        asks.erase(price);
+      }
+    }
+    orders_by_id.erase(order_id);
+
+    return true;
+  }
 };
 
 int main() { return 0; }
